@@ -8,6 +8,7 @@
 #ifndef SkDocument_DEFINED
 #define SkDocument_DEFINED
 
+#include "include/core/SkDrawable.h" // ensure complete type for cacheDrawable
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkScalar.h"
 #include "include/private/base/SkAPI.h"
@@ -60,6 +61,9 @@ public:
      *  The stream output must be ignored, and should not be trusted.
      */
     void abort();
+
+    // Cache a drawable for potential backend-specific reuse. Base implementation returns input.
+    virtual sk_sp<SkDrawable> cacheDrawable(sk_sp<SkDrawable> drawable) { return drawable; }
 
 protected:
     SkDocument(SkWStream*);

@@ -9,6 +9,7 @@
 
 #include "include/core/SkCanvas.h"
 #include "include/core/SkData.h"
+#include "include/core/SkDrawable.h"
 #include "include/core/SkImageInfo.h"
 #include "include/core/SkMatrix.h"
 #include "include/core/SkRect.h"
@@ -38,6 +39,7 @@
 #include "src/pdf/SkPDFTypes.h"
 #include "src/pdf/SkPDFUtils.h"
 #include "src/pdf/SkUUID.h"
+#include "src/core/SkCanvasPriv.h"
 
 #include <algorithm>
 #include <atomic>
@@ -714,3 +716,86 @@ void SkPDF::DateTime::toISO8601(SkString* dst) const {
                     timeZoneMinutes);
     }
 }
+
+class PDFCachedDrawable final : public SkDrawable {
+public:
+    PDFCachedDrawable(SkPDFDocument* doc,
+                      SkPDFIndirectReference form,
+                      sk_sp<SkDrawable> original,
+                      SkPoint offset,
+                      SkRect bounds)
+        : fDoc(doc)
+        , fForm(form)
+        , fOriginal(std::move(original))
+        , fOffset(offset)
+        , fBounds(bounds) {}
+
+    SkRect onGetBounds() override { return fBounds; }
+    void onDraw(SkCanvas* canvas) override {
+        if (!fDoc) { fOriginal->draw(canvas); return; }
+        if (fOffset.x() || fOffset.y()) {
+            canvas->save();
+            canvas->translate(fOffset.x(), fOffset.y());
+            (void)fDoc->drawCachedForm(fForm, canvas);
+            canvas->restore();
+        } else {
+            if (!fDoc->drawCachedForm(fForm, canvas)) {
+                fOriginal->draw(canvas);
+            }
+        }
+    }
+    size_t onApproximateBytesUsed() override { return 0; }
+private:
+    SkPDFDocument* fDoc;
+    SkPDFIndirectReference fForm;
+    sk_sp<SkDrawable> fOriginal;
+    SkPoint fOffset; // translation applied before inserting form
+    SkRect fBounds;
+};
+
+sk_sp<SkDrawable> SkPDFDocument::cacheDrawable(sk_sp<SkDrawable> drawable) {
+    if (!drawable) { return nullptr; }
+    uint32_t genID = drawable->getGenerationID();
+    if (auto* existing = this->findCachedDrawable(genID)) {
+        return sk_make_sp<PDFCachedDrawable>(this, existing->fForm, existing->fOriginal,
+                                             SkPoint::Make(existing->fBounds.left(), existing->fBounds.top()),
+                                             existing->fBounds);
+    }
+    // Capture bounds and create a dedicated device.
+    SkRect bounds = drawable->getBounds();
+    if (!bounds.isFinite()) { bounds = SkRect::MakeEmpty(); }
+    // Normalize: we'll translate content so that top-left of bounds becomes (0,0) in form.
+    SkPoint offset = SkPoint::Make(-bounds.left(), -bounds.top());
+    SkISize devSize = SkISize::Make(SkScalarCeilToInt(bounds.width()), SkScalarCeilToInt(bounds.height()));
+    if (devSize.isEmpty()) { devSize = SkISize::Make(1,1); }
+    // Create a temporary device.
+    auto tempDevice = sk_make_sp<SkPDFDevice>(devSize, this, SkMatrix::I());
+    {
+        SkCanvas tempCanvas(tempDevice);
+        tempCanvas.translate(offset.x(), offset.y());
+        drawable->draw(&tempCanvas);
+    }
+    SkPDFIndirectReference form = tempDevice->makeFormXObjectFromDevice();
+    CachedDrawableEntry entry{form, bounds, drawable};
+    this->insertCachedDrawable(genID, std::move(entry));
+    return sk_make_sp<PDFCachedDrawable>(this, form, std::move(drawable),
+                                         SkPoint::Make(bounds.left(), bounds.top()), bounds);
+}
+
+bool SkPDFDocument::drawCachedForm(SkPDFIndirectReference form, SkCanvas* canvas) {
+    if (!form || !canvas) return false;
+    if (!this->hasCurrentPage()) return false;
+    SkDevice* top = SkCanvasPriv::TopDevice(canvas);
+    if (top == fPageDevice.get()) {
+        static_cast<SkPDFDevice*>(top)->drawFormXObjectReference(form);
+        return true;
+    }
+    return false;
+}
+
+namespace SkPDF {
+sk_sp<SkDrawable> CacheDrawable(SkDocument* document, sk_sp<SkDrawable> drawable) {
+    if (!document) return drawable;
+    return document->cacheDrawable(std::move(drawable));
+}
+} // namespace SkPDF

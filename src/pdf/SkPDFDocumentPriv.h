@@ -43,6 +43,7 @@ class SkPDFDevice;
 struct SkAdvancedTypefaceMetrics;
 struct SkBitmapKey;
 class SkMatrix;
+class SkDrawable; // forward declare for cache
 
 namespace SkPDFGradientShader {
 struct Key;
@@ -161,6 +162,12 @@ public:
 
     const SkMatrix& currentPageTransform() const;
 
+    // Provide PDF-specific implementation of drawable caching.
+    sk_sp<SkDrawable> cacheDrawable(sk_sp<SkDrawable> drawable) override;
+
+    // Draw a cached form XObject reference onto the canvas if possible.
+    bool drawCachedForm(SkPDFIndirectReference form, SkCanvas* canvas);
+
     // Canonicalized objects
     skia_private::THashMap<SkPDFImageShaderKey,
                            SkPDFIndirectReference,
@@ -189,6 +196,22 @@ public:
     SkPDFIndirectReference fNoSmaskGraphicState;
     std::vector<std::unique_ptr<SkPDFLink>> fCurrentPageLinks;
     std::vector<SkPDFNamedDestination> fNamedDestinations;
+
+    // Cache for user provided drawables -> Form XObjects
+    struct CachedDrawableEntry {
+        SkPDFIndirectReference fForm;   // The cached Form XObject reference
+        SkRect                  fBounds; // Original bounds in user space
+        sk_sp<SkDrawable>       fOriginal; // Keep original alive
+    };
+    skia_private::THashMap<uint32_t, CachedDrawableEntry> fCachedDrawables; // key: generationID
+
+    CachedDrawableEntry* findCachedDrawable(uint32_t genID) {
+        return fCachedDrawables.find(genID);
+    }
+    CachedDrawableEntry* insertCachedDrawable(uint32_t genID, CachedDrawableEntry entry) {
+        CachedDrawableEntry* stored = fCachedDrawables.set(genID, std::move(entry));
+        return stored;
+    }
 
 private:
     SkPDFOffsetMap fOffsetMap;

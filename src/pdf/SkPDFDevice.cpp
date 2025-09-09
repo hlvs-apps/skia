@@ -1105,6 +1105,21 @@ void SkPDFDevice::drawFormXObject(SkPDFIndirectReference xObject, SkDynamicMemor
     content->writeText(" Do\n");
 }
 
+void SkPDFDevice::drawFormXObjectReference(SkPDFIndirectReference xObject) {
+    if (!xObject || this->hasEmptyClip()) {
+        return;
+    }
+    SkPaint paint; // default paint
+    ScopedContentEntry content(this, &this->cs(), this->localToDevice(), paint);
+    if (!content) {
+        return;
+    }
+    fMarkManager.beginMark();
+    SkPDFWriteResourceName(content.stream(), SkPDFResourceType::kXObject,
+                           add_resource(fXObjectResources, xObject));
+    content.stream()->writeText(" Do\n");
+}
+
 sk_sp<SkSurface> SkPDFDevice::makeSurface(const SkImageInfo& info, const SkSurfaceProps& props) {
     return SkSurfaces::Raster(info, &props);
 }

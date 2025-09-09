@@ -20,6 +20,7 @@ class SkExecutor;
 class SkPDFArray;
 class SkPDFStructTree;
 class SkWStream;
+class SkDrawable; // Forward declaration for cache API.
 
 #define SKPDF_STRING(X) SKPDF_STRING_IMPL(X)
 #define SKPDF_STRING_IMPL(X) #X
@@ -216,6 +217,11 @@ SK_API sk_sp<SkDocument> MakeDocument(SkWStream* stream, const Metadata& metadat
 static inline sk_sp<SkDocument> MakeDocument(SkWStream* stream) {
     return MakeDocument(stream, Metadata());
 }
+
+// Caches the provided drawable into the PDF as a Form XObject and returns a lightweight
+// drawable whose draw() calls in a PDF context only emit a reference to the cached XObject.
+// If the document is not a PDF document, the original drawable is returned unchanged.
+SK_API sk_sp<SkDrawable> CacheDrawable(SkDocument* document, sk_sp<SkDrawable> drawable);
 
 }  // namespace SkPDF
 

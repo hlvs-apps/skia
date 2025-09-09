@@ -114,7 +114,8 @@ public:
     // PDF specific methods.
     void drawSprite(const SkBitmap& bitmap, int x, int y,
                     const SkPaint& paint);
-
+    // Draw a previously created Form XObject reference (used by cached drawables).
+    void drawFormXObjectReference(SkPDFIndirectReference xObject);
     /** Create the resource dictionary for this device. Destructive. */
     std::unique_ptr<SkPDFDict> makeResourceDict();
 
@@ -132,6 +133,7 @@ private:
     // TODO(vandebo): push most of SkPDFDevice's state into a core object in
     // order to get the right access levels without using friend.
     friend class ScopedContentEntry;
+    friend class SkPDFDocument; // allow document to create form xobjects for caching
 
     SkMatrix fInitialTransform;
 
