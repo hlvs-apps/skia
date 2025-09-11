@@ -44,7 +44,9 @@
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
+#include <iostream>
 #include <new>
+#include <ostream>
 #include <utility>
 
 // For use in SkCanvas::drawAnnotation
@@ -768,17 +770,23 @@ sk_sp<SkDrawable> SkPDFDocument::cacheDrawable(sk_sp<SkDrawable> drawable) {
     SkPoint offset = SkPoint::Make(-bounds.left(), -bounds.top());
     SkISize devSize = SkISize::Make(SkScalarCeilToInt(bounds.width()), SkScalarCeilToInt(bounds.height()));
     if (devSize.isEmpty()) { devSize = SkISize::Make(1,1); }
-    // Create a temporary device.
-    auto tempDevice = sk_make_sp<SkPDFDevice>(devSize, this, SkMatrix::I());
+
+    SkMatrix initialTransform;
+    initialTransform.setScaleTranslate(fInverseRasterScale, -fInverseRasterScale,
+        0, fInverseRasterScale*bounds.height());
+
+    auto tempDevice = sk_make_sp<SkPDFDevice>(devSize, this, initialTransform);
     {
         SkCanvas tempCanvas(tempDevice);
+        tempCanvas.scale(fRasterScale,fRasterScale);
         tempCanvas.translate(offset.x(), offset.y());
         drawable->draw(&tempCanvas);
     }
     SkPDFIndirectReference form = tempDevice->makeFormXObjectFromDevice();
     CachedDrawableEntry entry{form, bounds, drawable};
     this->insertCachedDrawable(genID, std::move(entry));
-    return sk_make_sp<PDFCachedDrawable>(this, form, std::move(drawable),
+    return sk_make_sp<PDFCachedDrawable>(
+        this, form, std::move(drawable),
                                          SkPoint::Make(bounds.left(), bounds.top()), bounds);
 }
 
