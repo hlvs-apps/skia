@@ -375,6 +375,8 @@ SkPDFDevice::SkPDFDevice(SkISize pageSize, SkPDFDocument* doc, const SkMatrix& t
 
 SkPDFDevice::~SkPDFDevice() = default;
 
+void SkPDFDevice::setPatternsLocalToDevice(bool local) { fPatternsLocalToDevice = local; }
+
 void SkPDFDevice::reset() {
     fGraphicStateResources.reset();
     fXObjectResources.reset();
@@ -1293,7 +1295,8 @@ static void populate_graphic_state_entry_from_paint(
         SkScalar textScale,
         SkPDFGraphicStackState::Entry* entry,
         THashSet<SkPDFIndirectReference>* shaderResources,
-        THashSet<SkPDFIndirectReference>* graphicStateResources) {
+        THashSet<SkPDFIndirectReference>* graphicStateResources,
+        bool patternsLocalToDevice) {
     NOT_IMPLEMENTED(paint.getPathEffect() != nullptr, false);
     NOT_IMPLEMENTED(paint.getMaskFilter() != nullptr, false);
     NOT_IMPLEMENTED(paint.getColorFilter() != nullptr, false);
@@ -1316,19 +1319,23 @@ static void populate_graphic_state_entry_from_paint(
             color = SkColor4f::FromColor(colorShader->color());
             entry->fColor = {color.fR, color.fG, color.fB, 1};
         } else {
-            // PDF positions patterns relative to the initial transform, so
-            // we need to apply the current transform to the shader parameters.
+            // PDF positions patterns relative to the initial transform in normal page content.
+            // For cached drawable form devices, we want patterns to be local to the form so they
+            // move/scale together when the form is placed. Use patternsLocalToDevice to switch.
             SkMatrix transform = matrix;
-            transform.postConcat(initialTransform);
+            if (!patternsLocalToDevice) {
+                transform.postConcat(initialTransform);
+            }
 
             // PDF doesn't support kClamp_TileMode, so we simulate it by making
             // a pattern the size of the current clip.
             SkRect clipStackBounds = clipStack ? clipStack->bounds(deviceBounds)
                                                : SkRect::Make(deviceBounds);
 
-            // We need to apply the initial transform to bounds in order to get
-            // bounds in a consistent coordinate system.
-            initialTransform.mapRect(&clipStackBounds);
+            // Map bounds into the same coordinate system as 'transform' when needed.
+            if (!patternsLocalToDevice) {
+                initialTransform.mapRect(&clipStackBounds);
+            }
             SkIRect bounds;
             clipStackBounds.roundOut(&bounds);
 
@@ -1410,7 +1417,8 @@ SkDynamicMemoryWStream* SkPDFDevice::setUpContentEntry(const SkClipStack* clipSt
             textScale,
             &entry,
             &fShaderResources,
-            &fGraphicStateResources);
+            &fGraphicStateResources,
+            fPatternsLocalToDevice);
     fActiveStackState.updateClip(clipStack, this->bounds());
     fActiveStackState.updateMatrix(entry.fMatrix);
     fActiveStackState.updateDrawingState(entry);

@@ -49,7 +49,7 @@ struct SkRect;
 namespace sktext {
 class GlyphRun;
 class GlyphRunList;
-}
+}  // namespace sktext
 
 /**
  *  \class SkPDFDevice
@@ -69,7 +69,8 @@ public:
      *         as images (via SkPDFDocument::serialize()).
      *  @param initialTransform Transform to be applied to the entire page.
      */
-    SkPDFDevice(SkISize pageSize, SkPDFDocument* document,
+    SkPDFDevice(SkISize pageSize,
+                SkPDFDocument* document,
                 const SkMatrix& initialTransform = SkMatrix::I());
 
     sk_sp<SkPDFDevice> makeCongruentDevice() {
@@ -85,7 +86,8 @@ public:
      */
     void drawPaint(const SkPaint& paint) override;
     void drawPoints(SkCanvas::PointMode mode,
-                    size_t count, const SkPoint[],
+                    size_t count,
+                    const SkPoint[],
                     const SkPaint& paint) override;
     void drawRect(const SkRect& r, const SkPaint& paint) override;
     void drawOval(const SkRect& oval, const SkPaint& paint) override;
@@ -105,15 +107,17 @@ public:
     void drawAnnotation(const SkRect&, const char key[], SkData* value) override;
 
     void drawDevice(SkDevice*, const SkSamplingOptions&, const SkPaint&) override;
-    void drawSpecial(SkSpecialImage*, const SkMatrix&, const SkSamplingOptions&,
-                     const SkPaint&, SkCanvas::SrcRectConstraint) override;
+    void drawSpecial(SkSpecialImage*,
+                     const SkMatrix&,
+                     const SkSamplingOptions&,
+                     const SkPaint&,
+                     SkCanvas::SrcRectConstraint) override;
 
     sk_sp<SkSurface> makeSurface(const SkImageInfo&, const SkSurfaceProps&) override;
     sk_sp<SkDevice> createDevice(const CreateInfo&, const SkPaint*) override;
 
     // PDF specific methods.
-    void drawSprite(const SkBitmap& bitmap, int x, int y,
-                    const SkPaint& paint);
+    void drawSprite(const SkBitmap& bitmap, int x, int y, const SkPaint& paint);
     // Draw a previously created Form XObject reference (used by cached drawables).
     void drawFormXObjectReference(SkPDFIndirectReference xObject);
     /** Create the resource dictionary for this device. Destructive. */
@@ -125,6 +129,13 @@ public:
 
     const SkMatrix& initialTransform() const { return fInitialTransform; }
 
+    // Hint: for off-screen PDF devices used to cache drawables as Form XObjects,
+    // patterns (image/gradient shaders) should be positioned relative to the
+    // device's local coordinates so they move/scale with the form when placed.
+    // By default (false), patterns are positioned relative to the device's
+    // initial transform (page space), matching historical behavior.
+    void setPatternsLocalToDevice(bool local);
+
 protected:
     sk_sp<SkSpecialImage> makeSpecial(const SkBitmap&) override;
     sk_sp<SkSpecialImage> makeSpecial(const SkImage*) override;
@@ -133,7 +144,7 @@ private:
     // TODO(vandebo): push most of SkPDFDevice's state into a core object in
     // order to get the right access levels without using friend.
     friend class ScopedContentEntry;
-    friend class SkPDFDocument; // allow document to create form xobjects for caching
+    friend class SkPDFDocument;  // allow document to create form xobjects for caching
 
     SkMatrix fInitialTransform;
 
@@ -211,10 +222,12 @@ private:
     void finishContentEntry(const SkClipStack*, SkBlendMode, SkPDFIndirectReference, SkPath*);
     bool isContentEmpty();
 
-    void internalDrawGlyphRun(
-            const sktext::GlyphRun& glyphRun, SkPoint offset, const SkPaint& runPaint);
-    void drawGlyphRunAsPath(
-            const sktext::GlyphRun& glyphRun, SkPoint offset, const SkPaint& runPaint);
+    void internalDrawGlyphRun(const sktext::GlyphRun& glyphRun,
+                              SkPoint offset,
+                              const SkPaint& runPaint);
+    void drawGlyphRunAsPath(const sktext::GlyphRun& glyphRun,
+                            SkPoint offset,
+                            const SkPaint& runPaint);
 
     void internalDrawImageRect(SkKeyedImage,
                                const SkRect* src,
@@ -223,11 +236,8 @@ private:
                                const SkPaint&,
                                const SkMatrix& canvasTransformationMatrix);
 
-    void internalDrawPath(const SkClipStack&,
-                          const SkMatrix&,
-                          const SkPath&,
-                          const SkPaint&,
-                          bool pathIsMutable);
+    void internalDrawPath(
+            const SkClipStack&, const SkMatrix&, const SkPath&, const SkPaint&, bool pathIsMutable);
 
     void internalDrawPathWithFilter(const SkClipStack& clipStack,
                                     const SkMatrix& ctm,
@@ -243,6 +253,8 @@ private:
     bool hasEmptyClip() const { return this->cs().isEmpty(this->bounds()); }
 
     void reset();
+
+    bool fPatternsLocalToDevice = false;
 };
 
 #endif
