@@ -772,16 +772,18 @@ sk_sp<SkDrawable> SkPDFDocument::cacheDrawable(sk_sp<SkDrawable> drawable) {
     if (devSize.isEmpty()) { devSize = SkISize::Make(1,1); }
 
     SkMatrix initialTransform;
-    initialTransform.setScaleTranslate(1, -1,0, bounds.height());
-    /*initialTransform.setScaleTranslate(fInverseRasterScale, -fInverseRasterScale,
-        0, fInverseRasterScale*bounds.height());*/
+    initialTransform.setScaleTranslate(fInverseRasterScale, -fInverseRasterScale,
+        0, fInverseRasterScale*bounds.height());
 
     auto tempDevice = sk_make_sp<SkPDFDevice>(devSize, this, initialTransform);
     // For cached drawables, make shader patterns local to this device/form.
     tempDevice->setPatternsLocalToDevice(true);
     {
         SkCanvas tempCanvas(tempDevice);
-        //tempCanvas.scale(fRasterScale,fRasterScale);
+        SkMatrix inverseInitialTransform;
+        if (initialTransform.invert(&inverseInitialTransform)) {
+            tempCanvas.concat(inverseInitialTransform);
+        }
         tempCanvas.translate(offset.x(), offset.y());
         drawable->draw(&tempCanvas);
     }

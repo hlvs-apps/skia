@@ -113,6 +113,7 @@ static SkPDFIndirectReference make_image_shader(SkPDFDocument* doc,
     SkISize patternDeviceSize = {SkScalarCeilToInt(deviceBounds.width()),
                                  SkScalarCeilToInt(deviceBounds.height())};
     auto patternDevice = sk_make_sp<SkPDFDevice>(patternDeviceSize, doc);
+    patternDevice->setPatternsLocalToDevice(true);
     SkCanvas canvas(patternDevice);
 
     SkRect patternBBox = SkRect::MakeSize(SkSize::Make(image->dimensions()));
@@ -257,6 +258,8 @@ static SkPDFIndirectReference make_image_shader(SkPDFDocument* doc,
             patternBBox.fBottom = deviceBounds.height();
         }
     }
+
+    finalMatrix.preConcat(patternDevice->initialTransform());
 
     auto imageShader = patternDevice->content();
     std::unique_ptr<SkPDFDict> resourceDict = patternDevice->makeResourceDict();
