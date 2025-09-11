@@ -202,6 +202,7 @@ public:
         SkPDFIndirectReference fForm;   // The cached Form XObject reference
         SkRect                  fBounds; // Original bounds in user space
         sk_sp<SkDrawable>       fOriginal; // Keep original alive
+        SkMatrix                fConcatMatrix; // Matrix to concat before drawing
     };
     skia_private::THashMap<uint32_t, CachedDrawableEntry> fCachedDrawables; // key: generationID
 

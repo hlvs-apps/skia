@@ -725,26 +725,29 @@ public:
                       SkPDFIndirectReference form,
                       sk_sp<SkDrawable> original,
                       SkPoint offset,
-                      SkRect bounds)
+                      SkRect bounds,
+                      SkMatrix concatMatrix = SkMatrix::I())
         : fDoc(doc)
         , fForm(form)
         , fOriginal(std::move(original))
         , fOffset(offset)
-        , fBounds(bounds) {}
+        , fBounds(bounds)
+        ,fConcatMatrix(concatMatrix) {}
 
     SkRect onGetBounds() override { return fBounds; }
     void onDraw(SkCanvas* canvas) override {
         if (!fDoc) { fOriginal->draw(canvas); return; }
+        canvas->save();
+        canvas->concat(fConcatMatrix);
         if (fOffset.x() || fOffset.y()) {
-            canvas->save();
             canvas->translate(fOffset.x(), fOffset.y());
             (void)fDoc->drawCachedForm(fForm, canvas);
-            canvas->restore();
         } else {
             if (!fDoc->drawCachedForm(fForm, canvas)) {
                 fOriginal->draw(canvas);
             }
         }
+        canvas->restore();
     }
     size_t onApproximateBytesUsed() override { return 0; }
 private:
@@ -753,6 +756,7 @@ private:
     sk_sp<SkDrawable> fOriginal;
     SkPoint fOffset; // translation applied before inserting form
     SkRect fBounds;
+    SkMatrix fConcatMatrix;
 };
 
 sk_sp<SkDrawable> SkPDFDocument::cacheDrawable(sk_sp<SkDrawable> drawable) {
@@ -761,7 +765,7 @@ sk_sp<SkDrawable> SkPDFDocument::cacheDrawable(sk_sp<SkDrawable> drawable) {
     if (auto* existing = this->findCachedDrawable(genID)) {
         return sk_make_sp<PDFCachedDrawable>(this, existing->fForm, existing->fOriginal,
                                              SkPoint::Make(existing->fBounds.left(), existing->fBounds.top()),
-                                             existing->fBounds);
+                                             existing->fBounds,existing->fConcatMatrix);
     }
     // Capture bounds and create a dedicated device.
     SkRect bounds = drawable->getBounds();
@@ -771,28 +775,27 @@ sk_sp<SkDrawable> SkPDFDocument::cacheDrawable(sk_sp<SkDrawable> drawable) {
     SkISize devSize = SkISize::Make(SkScalarCeilToInt(bounds.width()), SkScalarCeilToInt(bounds.height()));
     if (devSize.isEmpty()) { devSize = SkISize::Make(1,1); }
 
-    SkMatrix initialTransform;
-    initialTransform.setScaleTranslate(fInverseRasterScale, -fInverseRasterScale,
-        0, fInverseRasterScale*bounds.height());
+    SkMatrix initialTransform=SkMatrix::I();
+    /*initialTransform.setScaleTranslate(fInverseRasterScale, -fInverseRasterScale,
+        0, fInverseRasterScale*bounds.height());*/
+    SkMatrix concatMatrix = SkMatrix::I();
+    //concatMatrix.setScaleTranslate(fRasterScale,fRasterScale,0,0);
 
     auto tempDevice = sk_make_sp<SkPDFDevice>(devSize, this, initialTransform);
     // For cached drawables, make shader patterns local to this device/form.
     tempDevice->setPatternsLocalToDevice(true);
     {
         SkCanvas tempCanvas(tempDevice);
-        SkMatrix inverseInitialTransform;
-        if (initialTransform.invert(&inverseInitialTransform)) {
-            tempCanvas.concat(inverseInitialTransform);
-        }
+        //tempCanvas.scale(fRasterScale,fRasterScale);
         tempCanvas.translate(offset.x(), offset.y());
         drawable->draw(&tempCanvas);
     }
     SkPDFIndirectReference form = tempDevice->makeFormXObjectFromDevice();
-    CachedDrawableEntry entry{form, bounds, drawable};
+    CachedDrawableEntry entry{form, bounds, drawable,concatMatrix};
     this->insertCachedDrawable(genID, std::move(entry));
     return sk_make_sp<PDFCachedDrawable>(
         this, form, std::move(drawable),
-                                         SkPoint::Make(bounds.left(), bounds.top()), bounds);
+                                         SkPoint::Make(bounds.left(), bounds.top()), bounds,concatMatrix);
 }
 
 bool SkPDFDocument::drawCachedForm(SkPDFIndirectReference form, SkCanvas* canvas) {
