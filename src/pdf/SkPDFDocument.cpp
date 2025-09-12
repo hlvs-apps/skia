@@ -735,10 +735,11 @@ public:
         canvas->concat(fEntry->fConcatMatrix);
         for (const auto& seg : fEntry->fSegments) {
             SkAutoCanvasRestore acr(canvas, true);
-            if (fEntry->fBounds.left() || fEntry->fBounds.top()) {
-                canvas->translate(fEntry->fBounds.left(), fEntry->fBounds.top());
-            }
+            canvas->concat(seg.fInitialMatrix);
             if (!seg.fUsesShader && seg.fForm) {
+                if (fEntry->fBounds.left() || fEntry->fBounds.top()) {
+                    canvas->translate(fEntry->fBounds.left(), fEntry->fBounds.top());
+                }
                 if (!fDoc->drawCachedForm(seg.fForm, canvas)) {
                     if (seg.fDrawable) seg.fDrawable->draw(canvas);
                 }
@@ -787,16 +788,19 @@ sk_sp<SkDrawable> SkPDFDocument::cacheDrawable(sk_sp<SkDrawable> drawable) {
         seg.fUsesShader = g.fUsesShader;
         seg.fDrawable = g.fDrawable;  // keep reference
         seg.fForm = SkPDFIndirectReference();
-        seg.fBounds = bounds;  // currently full bounds; could refine
+        seg.fBounds = bounds;  // currently full bounds; could refine per-group later
+        seg.fInitialMatrix = g.fInitialMatrix; // store for potential future use
         if (!seg.fUsesShader) {
-            // Record this segment into a form XObject.
             SkMatrix initialTransform = SkMatrix::I();
             auto tempDevice = sk_make_sp<SkPDFDevice>(devSize, this, initialTransform);
             tempDevice->setPatternsLocalToDevice(true);
             {
                 SkCanvas tempCanvas(tempDevice);
-                tempCanvas.translate(entry.fOffset.x(), entry.fOffset.y());
-                seg.fDrawable->draw(&tempCanvas);
+                // Normalize to (0,0) in form space.
+                if (entry.fOffset.x() || entry.fOffset.y()) {
+                    tempCanvas.translate(entry.fOffset.x(), entry.fOffset.y());
+                }
+                seg.fDrawable->draw(&tempCanvas); // applies its initial matrix internally
             }
             seg.fForm = tempDevice->makeFormXObjectFromDevice();
         }
@@ -804,12 +808,12 @@ sk_sp<SkDrawable> SkPDFDocument::cacheDrawable(sk_sp<SkDrawable> drawable) {
     }
     // If all segments used shaders (i.e., no caching benefit), fall back to original behavior.
     if (entry.fSegments.empty()) {
-        // Should not happen; create single shader segment.
         SkPDFDocument::CachedDrawableEntry::Segment seg;
         seg.fUsesShader = true;
         seg.fDrawable = drawable;
         seg.fForm = SkPDFIndirectReference();
         seg.fBounds = bounds;
+        seg.fInitialMatrix = SkMatrix::I();
         entry.fSegments.push_back(std::move(seg));
     }
 
