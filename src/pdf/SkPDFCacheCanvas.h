@@ -7,8 +7,6 @@
 #include <vector>
 
 #include "include/core/SkDrawable.h"
-#include "include/core/SkMatrix.h"
-#include "include/core/SkRect.h"
 #include "include/core/SkSize.h"
 #include "src/core/SkRecord.h"
 
@@ -17,7 +15,7 @@
 struct SkPDFCacheCanvas_Group {
     sk_sp<SkDrawable> fDrawable;  // never nullptr
     bool fUsesShader = false;     // true if any op in this group used a shader
-    SkMatrix fInitialMatrix;      // CTM before first op in this group
+    SkM44 fInitialMatrix;      // CTM before first op in this group
 };
 
 // SkPDFCacheCanvas is a utility to split a drawable into multiple drawables,

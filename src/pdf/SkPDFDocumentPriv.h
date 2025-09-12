@@ -204,7 +204,7 @@ public:
             SkPDFIndirectReference fForm;   // valid iff !fUsesShader
             sk_sp<SkDrawable> fDrawable;    // original segment drawable (kept for shader segments or fallback)
             SkRect fBounds;                 // bounds of this segment
-            SkMatrix fInitialMatrix;        // CTM before first op of this segment
+            SkM44 fInitialMatrix;        // CTM before first op of this segment
         };
         SkRect                  fBounds;        // Original overall bounds in user space
         SkPoint                 fOffset;        // translation applied before inserting each form (original bounds left/top)

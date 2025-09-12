@@ -2,7 +2,7 @@
 
 #include "include/core/SkCanvas.h"
 #include "include/core/SkM44.h"
-#include "include/core/SkMatrix.h"
+#include "include/core/SkM44.h"
 #include "include/core/SkPicture.h"
 #include "include/core/SkPictureRecorder.h"
 #include "src/core/SkPicturePriv.h"
@@ -18,11 +18,13 @@ namespace {
 
 // CTM visitor used to update matrix state per op.
 struct CTMVisitor {
-    SkMatrix* ctm;
-    void operator()(const SkRecords::Restore& op) const { *ctm = op.matrix; }
-    void operator()(const SkRecords::SetMatrix& op) const { *ctm = op.matrix; }
-    void operator()(const SkRecords::SetM44& op) const { *ctm = op.matrix.asM33(); }
-    void operator()(const SkRecords::Concat44& op) const { ctm->preConcat(op.matrix.asM33()); }
+    SkM44* ctm;
+    void operator()(const SkRecords::Restore& op) const { *ctm = SkM44(op.matrix); }
+    void operator()(const SkRecords::SetMatrix& op) const { *ctm = SkM44(op.matrix); }
+    void operator()(const SkRecords::SetM44& op) const { *ctm = op.matrix; }
+    void operator()(const SkRecords::Concat44& op) const {
+        ctm->preConcat(op.matrix);
+    }
     void operator()(const SkRecords::Concat& op) const { ctm->preConcat(op.matrix); }
     void operator()(const SkRecords::Scale& op) const { ctm->preScale(op.sx, op.sy); }
     void operator()(const SkRecords::Translate& op) const { ctm->preTranslate(op.dx, op.dy); }
@@ -30,7 +32,7 @@ struct CTMVisitor {
     void operator()(const SkRecords::SaveLayer&) const {}
     void operator()(const SkRecords::SaveBehind&) const {}
     // Catch-all for ops that do not modify the CTM.
-    template <typename T> void operator()(const T&) {}
+    template <typename T> void operator()(const T&) const {}
 };
 
 // Drawable that replays a subset [fFrom, fTo) of an SkRecord.
@@ -42,7 +44,7 @@ public:
                             const int to,
                             const SkRect& bounds,
                             const bool usesShader,
-                            const SkMatrix& initialMatrix)
+                            const SkM44& initialMatrix)
             : fRecord(std::move(record))
             , fDrawableList(std::move(drawableList))
             , fFrom(from)
@@ -64,17 +66,10 @@ protected:
                              /*drawablePicts*/ nullptr,
                              fDrawableList ? fDrawableList->begin() : nullptr,
                              fDrawableList ? fDrawableList->count() : 0,
-                             /*initialCTM*/ nullptr);  // we've already concatenated
+                             &fInitialMatrix/*pass initial CTM for drawables, so they can work based on that*/);
         for (int i = fFrom; i < fTo; ++i) {
             fRecord->visit(i, draw);
         }
-    }
-    sk_sp<SkPicture> onMakePictureSnapshot() override {
-        // Simulate by recording a new picture of the subset.
-        SkPictureRecorder rec;
-        SkCanvas* c = rec.beginRecording(fBounds);
-        this->draw(c);
-        return rec.finishRecordingAsPicture();
     }
 
 private:
@@ -84,7 +79,7 @@ private:
     int fTo;                                        // exclusive
     SkRect fBounds;
     bool fUsesShader;
-    SkMatrix fInitialMatrix;  // CTM prior to first op in subset
+    SkM44 fInitialMatrix;  // CTM prior to first op in subset
 };
 
 }  // namespace
@@ -197,10 +192,12 @@ std::vector<SkPDFCacheCanvas_Group> SkPDFCacheCanvas::analyzeAndSplitRecord(
     const int n = record->count();
     int groupStart = 0;
     bool groupShader = opUsesShader(*record, 0);
-    SkMatrix groupInitialMatrix = SkMatrix::I();
+    SkM44 groupInitialMatrix;
+    groupInitialMatrix.setIdentity();
 
     // Track current CTM like SkRecordDraw.
-    SkMatrix currentCTM = SkMatrix::I();
+    SkM44 currentCTM;
+    currentCTM.setIdentity();
 
     auto flushGroup = [&](const int endExclusive) {
         if (endExclusive <= groupStart) return;
