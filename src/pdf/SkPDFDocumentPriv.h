@@ -199,10 +199,17 @@ public:
 
     // Cache for user provided drawables -> Form XObjects
     struct CachedDrawableEntry {
-        SkPDFIndirectReference fForm;   // The cached Form XObject reference
-        SkRect                  fBounds; // Original bounds in user space
-        sk_sp<SkDrawable>       fOriginal; // Keep original alive
-        SkMatrix                fConcatMatrix; // Matrix to concat before drawing
+        struct Segment {
+            bool fUsesShader;               // true if original segment used shaders
+            SkPDFIndirectReference fForm;   // valid iff !fUsesShader
+            sk_sp<SkDrawable> fDrawable;    // original segment drawable (kept for shader segments or fallback)
+            SkRect fBounds;                 // bounds of this segment
+        };
+        SkRect                  fBounds;        // Original overall bounds in user space
+        SkPoint                 fOffset;        // translation applied before inserting each form (original bounds left/top)
+        SkMatrix                fConcatMatrix;  // Matrix to concat before drawing (currently identity)
+        sk_sp<SkDrawable>       fOriginal;      // Keep original alive
+        std::vector<Segment>    fSegments;      // Ordered segments composing the drawable
     };
     skia_private::THashMap<uint32_t, CachedDrawableEntry> fCachedDrawables; // key: generationID
 

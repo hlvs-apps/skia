@@ -4,19 +4,20 @@
 #ifndef SkPDFCacheCanvas_DEFINED
 #define SkPDFCacheCanvas_DEFINED
 
+#include <vector>
+
 #include "include/core/SkDrawable.h"
+#include "include/core/SkMatrix.h"
 #include "include/core/SkRect.h"
-#include "include/core/SkRefCnt.h"
-#include "include/core/SkTypes.h"
 #include "include/core/SkSize.h"
 #include "src/core/SkRecord.h"
-#include <vector>
 
 // A group is a drawable representing a contiguous subsequence of the original recording
 // plus a flag indicating whether any shader was used within that subsequence.
 struct SkPDFCacheCanvas_Group {
     sk_sp<SkDrawable> fDrawable;  // never nullptr
     bool fUsesShader = false;     // true if any op in this group used a shader
+    SkMatrix fInitialMatrix;      // CTM before first op in this group
 };
 
 // SkPDFCacheCanvas is a utility to split a drawable into multiple drawables,
@@ -27,12 +28,12 @@ class SkPDFCacheCanvas {
 public:
     // Record the provided drawable and split it into groups.
     // size supplies the bounds used for recording (canvas dimensions).
-    static std::vector<SkPDFCacheCanvas_Group> Split(sk_sp<SkDrawable> drawable, const SkISize& size);
+    static std::vector<SkPDFCacheCanvas_Group> Split(const sk_sp<SkDrawable>& drawable, const SkISize& size);
 
 private:
     static bool paintUsesShader(const SkPaint* paint); // helper
     static bool opUsesShader(const SkRecord& record, int index); // per-op analysis
-    static std::vector<SkPDFCacheCanvas_Group> analyzeAndSplitRecord(sk_sp<SkRecord> record,
+    static std::vector<SkPDFCacheCanvas_Group> analyzeAndSplitRecord(const sk_sp<SkRecord>& record,
                                                                     const SkRect& bounds);
 };
 
