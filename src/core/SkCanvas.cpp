@@ -2340,7 +2340,6 @@ void SkCanvas::onDrawImageLattice2(const SkImage* image, const Lattice& lattice,
         this->topDevice()->drawImageLattice(image, lattice, dst, filter, layer->paint());
     }
 }
-
 void SkCanvas::drawImage(const SkImage* image, SkScalar x, SkScalar y,
                          const SkSamplingOptions& sampling, const SkPaint* paint) {
     TRACE_EVENT0("skia", TRACE_FUNC);

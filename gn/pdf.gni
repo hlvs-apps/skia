@@ -26,6 +26,8 @@ skia_pdf_sources = [
   "$_src/pdf/SkKeyedImage.h",
   "$_src/pdf/SkPDFBitmap.cpp",
   "$_src/pdf/SkPDFBitmap.h",
+  "$_src/pdf/SkPDFCacheCanvas.cpp",
+  "$_src/pdf/SkPDFCacheCanvas.h",
   "$_src/pdf/SkPDFDevice.cpp",
   "$_src/pdf/SkPDFDevice.h",
   "$_src/pdf/SkPDFDocument.cpp",

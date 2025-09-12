@@ -16,6 +16,8 @@ PDF_FILES = [
     "SkKeyedImage.h",
     "SkPDFBitmap.cpp",
     "SkPDFBitmap.h",
+    "SkPDFCacheCanvas.cpp",
+    "SkPDFCacheCanvas.h",
     "SkPDFDevice.cpp",
     "SkPDFDevice.h",
     "SkPDFDocument.cpp",
