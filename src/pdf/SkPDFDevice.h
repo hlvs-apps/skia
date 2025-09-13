@@ -25,6 +25,7 @@
 #include <cstddef>
 #include <memory>
 
+
 class SkBitmap;
 class SkBlender;
 class SkData;
@@ -137,7 +138,8 @@ private:
     // TODO(vandebo): push most of SkPDFDevice's state into a core object in
     // order to get the right access levels without using friend.
     friend class ScopedContentEntry;
-    friend class SkPDFDocument;  // allow document to create form xobjects for caching
+    friend class SkPDFDocument;
+    friend class PDFCachedDrawableSegments;
 
     SkMatrix fInitialTransform;
 

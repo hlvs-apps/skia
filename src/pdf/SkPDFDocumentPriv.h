@@ -30,12 +30,15 @@
 #include "src/pdf/SkPDFTag.h"
 #include "src/pdf/SkPDFTypes.h"
 #include "src/pdf/SkUUID.h"
+#include "src/core/SkChecksum.h"  // added for matrix hashing
 
 #include <cstddef>
 #include <cstdint>
 #include <atomic>
 #include <vector>
 #include <memory>
+
+#define SK_PDF_CACHING_USE_SHADER_XFORM_CACHE  //remove to disable shader xform caching
 
 class SkDescriptor;
 class SkExecutor;
@@ -201,9 +204,12 @@ public:
     struct CachedDrawableEntry {
         struct Segment {
             bool fUsesShader;               // true if original segment used shaders
-            SkPDFIndirectReference fForm;   // valid iff !fUsesShader
+            SkPDFIndirectReference fForm;   // valid iff !fUsesShader (base cached form without shader) or unused for shader segments
             sk_sp<SkDrawable> fDrawable;    // original segment drawable (kept for shader segments or fallback)
             SkRect fBounds;                 // bounds of this segment
+            // For shader segments, cache a Form XObject per unique draw matrix so repeated draws
+            // with identical transforms reuse PDF content. Key = hash of SkM44 matrix.
+            skia_private::THashMap<uint32_t, SkPDFIndirectReference> fMatrixFormMap; // only used when fUsesShader==true
         };
         SkRect                  fBounds;        // Original overall bounds in user space
         SkPoint                 fOffset;        // translation applied before inserting each form (original bounds left/top)

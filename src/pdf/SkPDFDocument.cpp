@@ -733,7 +733,7 @@ public:
         }
         canvas->save();
         canvas->concat(fEntry->fConcatMatrix);
-        for (const auto& seg : fEntry->fSegments) {
+        for (auto& seg : fEntry->fSegments) {  // removed const to allow caching mutation
             SkAutoCanvasRestore acr(canvas, true);
             if (!seg.fUsesShader && seg.fForm) {
                 if (fEntry->fBounds.left() || fEntry->fBounds.top()) {
@@ -742,8 +742,36 @@ public:
                 if (!fDoc->drawCachedForm(seg.fForm, canvas)) {
                     if (seg.fDrawable) seg.fDrawable->draw(canvas);
                 }
-            } else {
-                if (seg.fDrawable) seg.fDrawable->draw(canvas);
+            } else if (seg.fDrawable) {
+#ifdef SK_PDF_CACHING_USE_SHADER_XFORM_CACHE
+                if (seg.fUsesShader) {
+                    // Matrix-specific caching path for shader segments.
+                    SkScalar mvals[16];
+                    SkM44 matrix = canvas->getLocalToDevice();
+                    matrix.getColMajor(mvals);
+                    uint32_t hash = SkChecksum::Hash32(mvals, sizeof(mvals));
+                    SkPDFIndirectReference* found = seg.fMatrixFormMap.find(hash);
+                    SkPDFIndirectReference formRef = found ? *found : SkPDFIndirectReference();
+                    if (!formRef) {
+                        auto tempDevice = sk_make_sp<SkPDFDevice>(canvas->getBaseLayerSize(), fDoc);
+                        {
+                            SkCanvas tempCanvas(tempDevice);
+                            tempCanvas.setMatrix(matrix);
+                            seg.fDrawable->draw(&tempCanvas);
+                        }
+                        formRef = tempDevice->makeFormXObjectFromDevice();
+                        seg.fMatrixFormMap.set(hash, formRef);
+                    }
+                    canvas->save();
+                    canvas->setMatrix(SkMatrix::I());
+                    if (!fDoc->drawCachedForm(formRef, canvas)) {
+                        canvas->restore();
+                        seg.fDrawable->draw(canvas);  // fallback
+                    }
+                    canvas->restore();
+                } else
+#endif
+                    seg.fDrawable->draw(canvas);
             }
         }
         canvas->restore();
@@ -768,8 +796,7 @@ sk_sp<SkDrawable> SkPDFDocument::cacheDrawable(sk_sp<SkDrawable> drawable) {
     if (!bounds.isFinite()) {
         bounds = SkRect::MakeEmpty();
     }
-    SkISize devSize =
-            (SkSize::Make(bounds.width(), bounds.height())).toRound();
+    SkISize devSize = (SkSize::Make(bounds.width(), bounds.height())).toRound();
     if (devSize.isEmpty()) {
         devSize = SkISize::Make(1, 1);
     }
@@ -796,8 +823,8 @@ sk_sp<SkDrawable> SkPDFDocument::cacheDrawable(sk_sp<SkDrawable> drawable) {
             auto tempDevice = sk_make_sp<SkPDFDevice>(devSize, this, initialTransform);
             {
                 SkCanvas tempCanvas(tempDevice);
-                //tempCanvas.scale(fRasterScale, fRasterScale);
-                // Normalize to (0,0) in form space.
+                // tempCanvas.scale(fRasterScale, fRasterScale);
+                //  Normalize to (0,0) in form space.
                 if (entry.fOffset.x() || entry.fOffset.y()) {
                     tempCanvas.translate(entry.fOffset.x(), entry.fOffset.y());
                 }
