@@ -17,9 +17,9 @@
 #include "include/core/SkScalar.h"
 #include "include/core/SkShader.h"
 #include "include/core/SkSize.h"
-#include "include/core/SkStream.h"
 #include "include/core/SkSurface.h"
 #include "include/core/SkTileMode.h"
+#include "include/core/SkBlendMode.h"
 #include "include/private/base/SkTPin.h"
 #include "src/core/SkDevice.h"
 #include "src/core/SkTHash.h"
@@ -29,6 +29,7 @@
 #include "src/pdf/SkPDFGradientShader.h"
 #include "src/pdf/SkPDFUtils.h"
 #include "src/shaders/SkShaderBase.h"
+#include "src/shaders/SkBlendShader.h"
 
 #include <memory>
 #include <utility>
@@ -263,15 +264,10 @@ static SkPDFIndirectReference make_image_shader(SkPDFDocument* doc,
     auto imageShader = patternDevice->content();
     std::unique_ptr<SkPDFDict> resourceDict = patternDevice->makeResourceDict();
     std::unique_ptr<SkPDFDict> dict = SkPDFMakeDict();
-    SkPDFUtils::PopulateTilingPatternDict(dict.get(), patternBBox,
-                                          std::move(resourceDict), finalMatrix);
+    SkPDFUtils::PopulateTilingPatternDict(dict.get(), patternBBox, std::move(resourceDict), finalMatrix);
     return SkPDFStreamOut(std::move(dict), std::move(imageShader), doc);
 }
 
-// Generic fallback for unsupported shaders:
-//  * allocate a surfaceBBox-sized bitmap
-//  * shade the whole area
-//  * use the result as a bitmap shader
 static SkPDFIndirectReference make_fallback_shader(SkPDFDocument* doc,
                                                    SkShader* shader,
                                                    const SkMatrix& canvasTransform,
@@ -285,8 +281,8 @@ static SkPDFIndirectReference make_fallback_shader(SkPDFDocument* doc,
     if (!SkPDFUtils::InverseTransformBBox(canvasTransform, &shaderRect)) {
         return SkPDFIndirectReference();
     }
-    // Clamp the bitmap size to about 1M pixels
-    static const int kMaxBitmapArea = 1024 * 1024;
+    // Clamp the bitmap size to about 8192x8192, which is large enough for almost everything.
+    static const int kMaxBitmapArea = 8192 * 8192;
     SkScalar bitmapArea = (float)surfaceBBox.width() * (float)surfaceBBox.height();
     SkScalar rasterScale = 1.0f;
     if (bitmapArea > (float)kMaxBitmapArea) {
@@ -326,11 +322,9 @@ static SkPDFIndirectReference make_fallback_shader(SkPDFDocument* doc,
 
 static SkColor4f adjust_color(SkShader* shader, SkColor4f paintColor) {
     if (SkImage* img = shader->isAImage(nullptr, (SkTileMode*)nullptr)) {
-        if (img->isAlphaOnly()) {
-            return paintColor;
-        }
+        if (img->isAlphaOnly()) return paintColor;
     }
-    return SkColor4f{0, 0, 0, paintColor.fA};  // only preserve the alpha.
+    return SkColor4f{0,0,0,paintColor.fA};
 }
 
 SkPDFIndirectReference SkPDFMakeShader(SkPDFDocument* doc,
@@ -338,42 +332,48 @@ SkPDFIndirectReference SkPDFMakeShader(SkPDFDocument* doc,
                                        const SkMatrix& canvasTransform,
                                        const SkIRect& surfaceBBox,
                                        SkColor4f paintColor) {
-    SkASSERT(shader);
-    SkASSERT(doc);
+    SkASSERT(shader); SkASSERT(doc);
     if (as_SB(shader)->asGradient() != SkShaderBase::GradientType::kNone) {
         return SkPDFGradientShader::Make(doc, shader, canvasTransform, surfaceBBox);
     }
-    if (surfaceBBox.isEmpty()) {
-        return SkPDFIndirectReference();
-    }
-    SkBitmap image;
+    if (surfaceBBox.isEmpty()) return SkPDFIndirectReference();
 
     paintColor = adjust_color(shader, paintColor);
-    SkMatrix shaderTransform;
-    SkTileMode imageTileModes[2];
-    if (SkImage* skimg = shader->isAImage(&shaderTransform, imageTileModes)) {
-        SkMatrix finalMatrix = SkMatrix::Concat(canvasTransform, shaderTransform);
-        SkPDFImageShaderKey key = {
-            finalMatrix,
-            surfaceBBox,
-            SkBitmapKeyFromImage(skimg),
-            {imageTileModes[0], imageTileModes[1]},
-            paintColor};
-        SkPDFIndirectReference* shaderPtr = doc->fImageShaderMap.find(key);
-        if (shaderPtr) {
-            return *shaderPtr;
+    SkMatrix shaderTransform; SkTileMode imageTileModes[2];
+    SkImage* skimg = shader->isAImage(&shaderTransform, imageTileModes);
+
+    if (!skimg) { // unwrap LM + trivial blend kSrc/kDst
+        SkMatrix accumulated; accumulated.reset();
+        sk_sp<SkShader> current = sk_ref_sp(shader);
+        for (int depth = 0; depth < 16 && !skimg && current; ++depth) {
+            SkMatrix lm; if (sk_sp<SkShader> inner = as_SB(current.get())->makeAsALocalMatrixShader(&lm)) {
+                accumulated.preConcat(lm); current = std::move(inner);
+                SkMatrix innerLocal; SkTileMode modes[2];
+                if (SkImage* innerImg = current->isAImage(&innerLocal, modes)) {
+                    shaderTransform = SkMatrix::Concat(accumulated, innerLocal);
+                    imageTileModes[0]=modes[0]; imageTileModes[1]=modes[1];
+                    skimg = innerImg; break;
+                }
+                continue;
+            }
+            const SkShaderBase* base = as_SB(current.get());
+            if (base->type() == SkShaderBase::ShaderType::kBlend) {
+                const SkBlendShader* blend = static_cast<const SkBlendShader*>(base);
+                SkBlendMode mode = blend->mode();
+                if (mode == SkBlendMode::kSrc) { current = blend->src(); continue; }
+                if (mode == SkBlendMode::kDst) { current = blend->dst(); continue; }
+            }
+            break;
         }
-        SkPDFIndirectReference pdfShader =
-                make_image_shader(doc,
-                                  finalMatrix,
-                                  imageTileModes[0],
-                                  imageTileModes[1],
-                                  SkRect::Make(surfaceBBox),
-                                  skimg,
-                                  paintColor);
+    }
+
+    if (skimg) {
+        SkMatrix finalMatrix = SkMatrix::Concat(canvasTransform, shaderTransform);
+        SkPDFImageShaderKey key = { finalMatrix, surfaceBBox, SkBitmapKeyFromImage(skimg), {imageTileModes[0], imageTileModes[1]}, paintColor };
+        if (SkPDFIndirectReference* found = doc->fImageShaderMap.find(key)) return *found;
+        SkPDFIndirectReference pdfShader = make_image_shader(doc, finalMatrix, imageTileModes[0], imageTileModes[1], SkRect::Make(surfaceBBox), skimg, paintColor);
         doc->fImageShaderMap.set(std::move(key), pdfShader);
         return pdfShader;
     }
-    // Don't bother to de-dup fallback shader.
     return make_fallback_shader(doc, shader, canvasTransform, surfaceBBox, paintColor);
 }

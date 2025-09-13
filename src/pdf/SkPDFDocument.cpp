@@ -769,7 +769,7 @@ sk_sp<SkDrawable> SkPDFDocument::cacheDrawable(sk_sp<SkDrawable> drawable) {
         bounds = SkRect::MakeEmpty();
     }
     SkISize devSize =
-            SkISize::Make(SkScalarCeilToInt(bounds.width()), SkScalarCeilToInt(bounds.height()));
+            (SkSize::Make(bounds.width(), bounds.height())).toRound();
     if (devSize.isEmpty()) {
         devSize = SkISize::Make(1, 1);
     }
@@ -782,6 +782,10 @@ sk_sp<SkDrawable> SkPDFDocument::cacheDrawable(sk_sp<SkDrawable> drawable) {
     entry.fConcatMatrix = SkMatrix::I();
     entry.fOriginal = drawable;
 
+    SkMatrix initialTransform = SkMatrix::I();
+    /*initialTransform.setScaleTranslate(
+            fInverseRasterScale, fInverseRasterScale, 0, 0);*/
+
     for (auto& g : groups) {
         SkPDFDocument::CachedDrawableEntry::Segment seg;
         seg.fUsesShader = g.fUsesShader;
@@ -789,10 +793,10 @@ sk_sp<SkDrawable> SkPDFDocument::cacheDrawable(sk_sp<SkDrawable> drawable) {
         seg.fForm = SkPDFIndirectReference();
         seg.fBounds = bounds;  // currently full bounds; could refine per-group later
         if (!seg.fUsesShader) {
-            SkMatrix initialTransform = SkMatrix::I();
             auto tempDevice = sk_make_sp<SkPDFDevice>(devSize, this, initialTransform);
             {
                 SkCanvas tempCanvas(tempDevice);
+                //tempCanvas.scale(fRasterScale, fRasterScale);
                 // Normalize to (0,0) in form space.
                 if (entry.fOffset.x() || entry.fOffset.y()) {
                     tempCanvas.translate(entry.fOffset.x(), entry.fOffset.y());
