@@ -375,5 +375,18 @@ SkPDFIndirectReference SkPDFMakeShader(SkPDFDocument* doc,
         doc->fImageShaderMap.set(std::move(key), pdfShader);
         return pdfShader;
     }
-    return make_fallback_shader(doc, shader, canvasTransform, surfaceBBox, paintColor);
+    // Fallback (rasterized) shader caching.
+    uint32_t shaderHash = 0; {
+        const void* ptrVal = shader; // simple identity hash (pointer lifetime stable)
+        shaderHash = SkChecksum::Hash32(&ptrVal, sizeof(ptrVal));
+    }
+    SkPDFFallbackShaderKey fbKey { canvasTransform, surfaceBBox, paintColor, shaderHash };
+    if (SkPDFIndirectReference* found = doc->fFallbackShaderMap.find(fbKey)) {
+        return *found;
+    }
+    SkPDFIndirectReference fb = make_fallback_shader(doc, shader, canvasTransform, surfaceBBox, paintColor);
+    if (fb) {
+        doc->fFallbackShaderMap.set(std::move(fbKey), fb);
+    }
+    return fb;
 }

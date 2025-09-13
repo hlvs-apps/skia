@@ -38,7 +38,11 @@
 #include <vector>
 #include <memory>
 
-#define SK_PDF_CACHING_USE_SHADER_XFORM_CACHE  //remove to disable shader xform caching
+//enable to use caching for shaders using xformobjects (for each different ctm). disabled because
+//of performance impact and not being supported by all viewers (for example macOS Preview app
+//doesn't seem to support it)
+//also doesn't really save any file size, because of new fall-back shader caching.
+//#define SK_PDF_CACHING_USE_SHADER_XFORM_CACHE
 
 class SkDescriptor;
 class SkExecutor;
@@ -175,6 +179,9 @@ public:
     skia_private::THashMap<SkPDFImageShaderKey,
                            SkPDFIndirectReference,
                            SkPDFImageShaderKey::Hash> fImageShaderMap;
+    skia_private::THashMap<SkPDFFallbackShaderKey,
+                           SkPDFIndirectReference,
+                           SkPDFFallbackShaderKey::Hash> fFallbackShaderMap;
     skia_private::THashMap<SkPDFGradientShader::Key,
                            SkPDFIndirectReference,
                            SkPDFGradientShader::KeyHash> fGradientPatternMap;

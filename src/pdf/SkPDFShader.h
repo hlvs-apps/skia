@@ -67,4 +67,23 @@ inline bool operator==(const SkPDFImageShaderKey& a, const SkPDFImageShaderKey& 
         && a.fImageTileModes[1] == b.fImageTileModes[1]
         && a.fPaintColor        == b.fPaintColor;
 }
+
+// Fallback (non-image, non-gradient) shader caching key.
+SK_BEGIN_REQUIRE_DENSE
+struct SkPDFFallbackShaderKey {
+    SkMatrix  fCanvasTransform;   // canvasTransform argument
+    SkIRect   fSurfaceBBox;       // surfaceBBox argument
+    SkColor4f fPaintColor;        // adjusted paint color
+    uint32_t  fShaderHash;        // identity / content hash of SkShader
+
+    using Hash = SkForceDirectHash<SkPDFFallbackShaderKey>;
+};
+SK_END_REQUIRE_DENSE
+
+inline bool operator==(const SkPDFFallbackShaderKey& a, const SkPDFFallbackShaderKey& b) {
+    return a.fCanvasTransform == b.fCanvasTransform
+        && a.fSurfaceBBox     == b.fSurfaceBBox
+        && a.fPaintColor      == b.fPaintColor
+        && a.fShaderHash      == b.fShaderHash;
+}
 #endif
