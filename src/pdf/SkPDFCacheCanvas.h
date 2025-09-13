@@ -15,7 +15,6 @@
 struct SkPDFCacheCanvas_Group {
     sk_sp<SkDrawable> fDrawable;  // never nullptr
     bool fUsesShader = false;     // true if any op in this group used a shader
-    SkM44 fInitialMatrix;      // CTM before first op in this group
 };
 
 // SkPDFCacheCanvas is a utility to split a drawable into multiple drawables,

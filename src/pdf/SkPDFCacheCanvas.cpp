@@ -211,7 +211,6 @@ std::vector<SkPDFCacheCanvas_Group> SkPDFCacheCanvas::analyzeAndSplitRecord(
         SkPDFCacheCanvas_Group g;
         g.fDrawable = subset;
         g.fUsesShader = groupShader;
-        g.fInitialMatrix = groupInitialMatrix;
         result.push_back(std::move(g));
     };
 

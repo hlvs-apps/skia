@@ -375,8 +375,6 @@ SkPDFDevice::SkPDFDevice(SkISize pageSize, SkPDFDocument* doc, const SkMatrix& t
 
 SkPDFDevice::~SkPDFDevice() = default;
 
-void SkPDFDevice::setPatternsLocalToDevice(bool local) { fPatternsLocalToDevice = local; }
-
 void SkPDFDevice::reset() {
     fGraphicStateResources.reset();
     fXObjectResources.reset();
@@ -1295,8 +1293,7 @@ static void populate_graphic_state_entry_from_paint(
         SkScalar textScale,
         SkPDFGraphicStackState::Entry* entry,
         THashSet<SkPDFIndirectReference>* shaderResources,
-        THashSet<SkPDFIndirectReference>* graphicStateResources,
-        bool patternsLocalToDevice) {
+        THashSet<SkPDFIndirectReference>* graphicStateResources) {
     NOT_IMPLEMENTED(paint.getPathEffect() != nullptr, false);
     NOT_IMPLEMENTED(paint.getMaskFilter() != nullptr, false);
     NOT_IMPLEMENTED(paint.getColorFilter() != nullptr, false);
@@ -1323,9 +1320,7 @@ static void populate_graphic_state_entry_from_paint(
             // For cached drawable form devices, we want patterns to be local to the form so they
             // move/scale together when the form is placed. Use patternsLocalToDevice to switch.
             SkMatrix transform = matrix;
-            if (!patternsLocalToDevice) {
-                transform.postConcat(initialTransform);
-            }
+            transform.postConcat(initialTransform);
 
             // PDF doesn't support kClamp_TileMode, so we simulate it by making
             // a pattern the size of the current clip.
@@ -1333,9 +1328,7 @@ static void populate_graphic_state_entry_from_paint(
                                                : SkRect::Make(deviceBounds);
 
             // Map bounds into the same coordinate system as 'transform' when needed.
-            if (!patternsLocalToDevice) {
-                initialTransform.mapRect(&clipStackBounds);
-            }
+            initialTransform.mapRect(&clipStackBounds);
             SkIRect bounds;
             clipStackBounds.roundOut(&bounds);
 
@@ -1417,8 +1410,7 @@ SkDynamicMemoryWStream* SkPDFDevice::setUpContentEntry(const SkClipStack* clipSt
             textScale,
             &entry,
             &fShaderResources,
-            &fGraphicStateResources,
-            fPatternsLocalToDevice);
+            &fGraphicStateResources);
     fActiveStackState.updateClip(clipStack, this->bounds());
     fActiveStackState.updateMatrix(entry.fMatrix);
     fActiveStackState.updateDrawingState(entry);

@@ -129,13 +129,6 @@ public:
 
     const SkMatrix& initialTransform() const { return fInitialTransform; }
 
-    // Hint: for off-screen PDF devices used to cache drawables as Form XObjects,
-    // patterns (image/gradient shaders) should be positioned relative to the
-    // device's local coordinates so they move/scale with the form when placed.
-    // By default (false), patterns are positioned relative to the device's
-    // initial transform (page space), matching historical behavior.
-    void setPatternsLocalToDevice(bool local);
-
 protected:
     sk_sp<SkSpecialImage> makeSpecial(const SkBitmap&) override;
     sk_sp<SkSpecialImage> makeSpecial(const SkImage*) override;
@@ -253,8 +246,6 @@ private:
     bool hasEmptyClip() const { return this->cs().isEmpty(this->bounds()); }
 
     void reset();
-
-    bool fPatternsLocalToDevice = false;
 };
 
 #endif

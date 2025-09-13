@@ -735,27 +735,6 @@ public:
         canvas->concat(fEntry->fConcatMatrix);
         for (const auto& seg : fEntry->fSegments) {
             SkAutoCanvasRestore acr(canvas, true);
-            //canvas->concat(seg.fInitialMatrix);
-            //auto mat=canvas->getLocalToDevice();
-            //mat.postConcat(seg.fInitialMatrix);
-            //canvas->setMatrix(mat);
-            std::cout << "Drawing segment of drawable genID=" << fGenID
-                      << " usesShader=" << seg.fUsesShader << " form=" << (bool)seg.fForm
-                      << " drawable=" << (bool)seg.fDrawable << " bounds=" << "["
-                      << seg.fBounds.left() << "," << seg.fBounds.top() << ","
-                      << seg.fBounds.right() << "," << seg.fBounds.bottom() << "]"
-                      << " initialMatrix=[" << seg.fInitialMatrix.rc(0, 0) << ","
-                      << seg.fInitialMatrix.rc(0, 1) << "," << seg.fInitialMatrix.rc(0, 2) << ","
-                      << seg.fInitialMatrix.rc(0, 3) << std::endl
-                      << seg.fInitialMatrix.rc(1, 0) << "," << seg.fInitialMatrix.rc(1, 1) << ","
-                      << seg.fInitialMatrix.rc(1, 2) << "," << seg.fInitialMatrix.rc(1, 3)
-                      << std::endl
-                      << seg.fInitialMatrix.rc(2, 0) << "," << seg.fInitialMatrix.rc(2, 1) << ","
-                      << seg.fInitialMatrix.rc(2, 2) << "," << seg.fInitialMatrix.rc(2, 3)
-                      << std::endl
-                      << seg.fInitialMatrix.rc(3, 1) << "," << seg.fInitialMatrix.rc(3, 1) << ","
-                      << seg.fInitialMatrix.rc(3, 2) << "," << seg.fInitialMatrix.rc(3, 3) << "]"
-                      << std::endl;
             if (!seg.fUsesShader && seg.fForm) {
                 if (fEntry->fBounds.left() || fEntry->fBounds.top()) {
                     canvas->translate(fEntry->fBounds.left(), fEntry->fBounds.top());
@@ -809,11 +788,9 @@ sk_sp<SkDrawable> SkPDFDocument::cacheDrawable(sk_sp<SkDrawable> drawable) {
         seg.fDrawable = g.fDrawable;  // keep reference
         seg.fForm = SkPDFIndirectReference();
         seg.fBounds = bounds;  // currently full bounds; could refine per-group later
-        seg.fInitialMatrix = g.fInitialMatrix;  // store for potential future use
         if (!seg.fUsesShader) {
             SkMatrix initialTransform = SkMatrix::I();
             auto tempDevice = sk_make_sp<SkPDFDevice>(devSize, this, initialTransform);
-            tempDevice->setPatternsLocalToDevice(true);
             {
                 SkCanvas tempCanvas(tempDevice);
                 // Normalize to (0,0) in form space.
