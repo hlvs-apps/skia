@@ -14,6 +14,7 @@
 #include "include/core/SkRect.h"
 #include "include/core/SkRefCnt.h"
 #include "include/core/SkScalar.h"
+#include "include/core/SkShader.h"  // complete type needed: fFallbackShaderKeepAlive holds sk_sp<SkShader>
 #include "include/core/SkSpan.h"  // IWYU pragma: keep
 #include "include/core/SkStream.h"
 #include "include/core/SkString.h"
@@ -182,6 +183,11 @@ public:
     skia_private::THashMap<SkPDFFallbackShaderKey,
                            SkPDFIndirectReference,
                            SkPDFFallbackShaderKey::Hash> fFallbackShaderMap;
+    // fFallbackShaderMap keys cached fallback shaders by their SkShader* address
+    // (SkPDFFallbackShaderKey::fShaderHash). Addresses are recycled once a shader is freed, so
+    // we pin a strong ref to every cached fallback shader for the document's lifetime. That keeps
+    // each cached shader alive at a distinct address, making the pointer-identity key collision-free.
+    std::vector<sk_sp<SkShader>> fFallbackShaderKeepAlive;
     skia_private::THashMap<SkPDFGradientShader::Key,
                            SkPDFIndirectReference,
                            SkPDFGradientShader::KeyHash> fGradientPatternMap;
@@ -224,14 +230,21 @@ public:
         sk_sp<SkDrawable>       fOriginal;      // Keep original alive
         std::vector<Segment>    fSegments;      // Ordered segments composing the drawable
     };
-    skia_private::THashMap<uint32_t, CachedDrawableEntry> fCachedDrawables; // key: generationID
+    // Entries are heap-allocated (std::unique_ptr) so the CachedDrawableEntry objects keep a stable
+    // address even when the map rehashes. THashMap::set()/find() only guarantee the *returned
+    // pointer-to-value* until the next set(); by storing unique_ptrs, a rehash moves the pointer,
+    // not the entry, so a raw CachedDrawableEntry* obtained from get() stays valid for the
+    // document's lifetime. Callers (PDFCachedDrawableSegments) additionally re-look-up by genID.
+    skia_private::THashMap<uint32_t, std::unique_ptr<CachedDrawableEntry>> fCachedDrawables; // key: generationID
 
     CachedDrawableEntry* findCachedDrawable(uint32_t genID) {
-        return fCachedDrawables.find(genID);
+        std::unique_ptr<CachedDrawableEntry>* found = fCachedDrawables.find(genID);
+        return found ? found->get() : nullptr;
     }
     CachedDrawableEntry* insertCachedDrawable(uint32_t genID, CachedDrawableEntry entry) {
-        CachedDrawableEntry* stored = fCachedDrawables.set(genID, std::move(entry));
-        return stored;
+        std::unique_ptr<CachedDrawableEntry>* stored =
+                fCachedDrawables.set(genID, std::make_unique<CachedDrawableEntry>(std::move(entry)));
+        return stored->get();
     }
 
 private:

@@ -387,6 +387,10 @@ SkPDFIndirectReference SkPDFMakeShader(SkPDFDocument* doc,
     SkPDFIndirectReference fb = make_fallback_shader(doc, shader, canvasTransform, surfaceBBox, paintColor);
     if (fb) {
         doc->fFallbackShaderMap.set(std::move(fbKey), fb);
+        // The cache key identifies this shader by its pointer value (fbKey.fShaderHash). Pin a
+        // strong ref for the document's lifetime so the address can't be recycled by a later,
+        // different shader, which would otherwise collide and return this wrong cached pattern.
+        doc->fFallbackShaderKeepAlive.push_back(sk_ref_sp(shader));
     }
     return fb;
 }

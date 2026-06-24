@@ -79,9 +79,11 @@ static std::string tmp_path(const std::string& filename) {
     return tmp_dir() + "/" + filename;
 }
 
-static bool run_pdftoppm(const std::string& pdf, const std::string& outbase) {
+static bool run_pdftoppm(const std::string& pdf, const std::string& outbase, int page = 1) {
     // pdftoppm usage: pdftoppm [options] PDF-file PPM-root
-    std::string cmd = "pdftoppm -r 72 -singlefile " + pdf + " " + outbase;
+    // -f/-l select the page range; with -singlefile the first page of that range -> outbase.ppm
+    std::string cmd = "pdftoppm -r 72 -f " + std::to_string(page) + " -l " + std::to_string(page) +
+                      " -singlefile " + pdf + " " + outbase;
     std::fprintf(stderr, "Executing: %s\n", cmd.c_str());
     int ec = std::system(cmd.c_str());
     if (ec != 0) {
@@ -92,10 +94,12 @@ static bool run_pdftoppm(const std::string& pdf, const std::string& outbase) {
     return true;
 }
 
-static bool run_ghostscript(const std::string& pdf, const std::string& outppm) {
+static bool run_ghostscript(const std::string& pdf, const std::string& outppm, int page = 1) {
     // Use Ghostscript to rasterize: ppmraw device gives binary PPM (RGB).
     // -dFirstPage/-dLastPage restrict to first page. -dNOPAUSE -dBATCH for non-interactive.
-    std::string cmd = "gs -dSAFER -dNOPAUSE -dBATCH -dFirstPage=1 -dLastPage=1 -sDEVICE=ppmraw -r72 -sOutputFile=" + outppm + " " + pdf + " > /dev/null 2>&1";
+    std::string cmd = "gs -dSAFER -dNOPAUSE -dBATCH -dFirstPage=" + std::to_string(page) +
+                      " -dLastPage=" + std::to_string(page) +
+                      " -sDEVICE=ppmraw -r72 -sOutputFile=" + outppm + " " + pdf + " > /dev/null 2>&1";
     // Hide Ghostscript output by redirecting stdout and stderr to /dev/null.
     std::fprintf(stderr, "Executing: %s\n", cmd.c_str());
     int ec = std::system(cmd.c_str());
@@ -225,22 +229,77 @@ static void make_image_pdf(bool useCache, const char* filename) {
     std::fprintf(stderr, "make_image_pdf(done) useCache=%d file=%s\n", (int)useCache, filename);
 }
 
+// Regression test for the drawable-cache "blank on subsequent pages" bug.
+//
+// The cache handle (PDFCachedDrawableSegments) used to store a raw pointer into the document's
+// fCachedDrawables THashMap. That pointer is only valid until the next THashMap::set() (a rehash
+// reallocates the slot array). So caching MORE distinct drawables after a handle exists dangled the
+// handle's pointer, and drawing it on a later page produced blank output (or a heap-use-after-free
+// under ASan). Reproduce it precisely:
+//   page 1: create handle A, then cache ~16 *distinct* drawables (forces >=1 rehash of the 4-slot map)
+//   page 2: draw A's page-1 handle  <-- this is the "subsequent page" that rendered blank
+// The cached output must match the uncached output on BOTH pages.
+static void make_multipage_pdf(bool useCache, const char* filename) {
+    std::fprintf(stderr, "make_multipage_pdf(start) useCache=%d file=%s\n", (int)useCache, filename);
+    SkFILEWStream stream(filename);
+    if (!stream.isValid()) fatal("Failed to open PDF output (multipage)");
+    auto doc = SkPDF::MakeDocument(&stream);
+    if (!doc) fatal("Failed to create PDF document (multipage)");
+    const SkScalar pageW = 300, pageH = 300;
+    sk_sp<PatternDrawable> patternA = sk_make_sp<PatternDrawable>(80, 80);
+    const std::vector<SkPoint> positions = { {10,10}, {110,10}, {10,110}, {110,110} };
+
+    // ---- Page 1 ----
+    SkCanvas* c1 = doc->beginPage(pageW, pageH);
+    sk_sp<SkDrawable> handleA;  // created on page 1, deliberately reused on page 2
+    if (useCache) {
+        handleA = SkPDF::CacheDrawable(doc.get(), patternA);
+        // Cache many distinct drawables AFTER handleA exists. Each is a unique generationID, so each
+        // inserts into fCachedDrawables and grows the map (cap 4 -> 8 -> 16 -> 32), triggering the
+        // rehash that used to invalidate handleA. They are never drawn, so they don't affect pixels
+        // (pure-shader drawables emit no Form XObject), they only exercise the lifetime bug.
+        for (int i = 0; i < 16; ++i) {
+            auto distractor = sk_make_sp<PatternDrawable>(40 + i, 40 + i);  // distinct genID each
+            (void)SkPDF::CacheDrawable(doc.get(), distractor);              // cache-only; discard handle
+        }
+    }
+    for (auto p : positions) {
+        c1->save(); c1->translate(p.x(), p.y());
+        if (useCache) c1->drawDrawable(handleA.get());
+        else          c1->drawDrawable(patternA.get());
+        c1->restore();
+    }
+    doc->endPage();
+
+    // ---- Page 2: reuse the SAME page-1 handle (the regression surface) ----
+    SkCanvas* c2 = doc->beginPage(pageW, pageH);
+    for (auto p : positions) {
+        c2->save(); c2->translate(p.x(), p.y());
+        if (useCache) c2->drawDrawable(handleA.get());  // pre-fix: dangling -> blank / UAF
+        else          c2->drawDrawable(patternA.get());
+        c2->restore();
+    }
+    doc->endPage();
+    doc->close();
+    std::fprintf(stderr, "make_multipage_pdf(done) useCache=%d file=%s\n", (int)useCache, filename);
+}
+
 // Helper to compare rasterized outputs; returns true if identical (or skipped intentionally).
 static bool compare_pair(const char* label,
                          const char* uncached_pdf, const char* cached_pdf,
                          const char* uncached_ppm, const char* cached_ppm,
-                         bool use_gs, bool use_pdftoppm) {
-    std::fprintf(stderr, "[%s] rasterizing pair\n", label);
+                         bool use_gs, bool use_pdftoppm, int page = 1) {
+    std::fprintf(stderr, "[%s] rasterizing pair (page %d)\n", label, page);
     bool ran1=false, ran2=false;
     if (use_gs) {
-        ran1 = run_ghostscript(uncached_pdf, uncached_ppm);
-        ran2 = run_ghostscript(cached_pdf, cached_ppm);
+        ran1 = run_ghostscript(uncached_pdf, uncached_ppm, page);
+        ran2 = run_ghostscript(cached_pdf, cached_ppm, page);
         if (!(ran1 && ran2) && use_pdftoppm) {
             std::fprintf(stderr, "[%s] Ghostscript failed, fallback pdftoppm\n", label);
             std::string base1 = std::string(uncached_ppm).substr(0, std::string(uncached_ppm).find_last_of('.'));
             std::string base2 = std::string(cached_ppm).substr(0, std::string(cached_ppm).find_last_of('.'));
-            ran1 = run_pdftoppm(uncached_pdf, base1);
-            ran2 = run_pdftoppm(cached_pdf, base2);
+            ran1 = run_pdftoppm(uncached_pdf, base1, page);
+            ran2 = run_pdftoppm(cached_pdf, base2, page);
         }
     } else if (use_pdftoppm) {
         std::string base1 = std::string(uncached_ppm).substr(0, std::string(uncached_ppm).find_last_of('.'));
@@ -297,6 +356,12 @@ int main() {
     make_image_pdf(false, tmp_path("no_cache_img.pdf").c_str());
     make_image_pdf(true,  tmp_path("cache_img.pdf").c_str());
 
+    // Multi-page reuse regression (cache handle reused on a later page after the map rehashed).
+    // Building the cached PDF alone is enough to trip a heap-use-after-free under ASan pre-fix;
+    // the page-by-page pixel compare additionally catches the "blank on subsequent pages" symptom.
+    make_multipage_pdf(false, tmp_path("no_cache_multi.pdf").c_str());
+    make_multipage_pdf(true,  tmp_path("cache_multi.pdf").c_str());
+
     bool overall = true;
     overall &= compare_pair("gradient",
         tmp_path("no_cache.pdf").c_str(), tmp_path("cache.pdf").c_str(),
@@ -306,6 +371,15 @@ int main() {
         tmp_path("no_cache_img.pdf").c_str(), tmp_path("cache_img.pdf").c_str(),
         tmp_path("no_cache_img.ppm").c_str(), tmp_path("cache_img.ppm").c_str(),
         use_gs, use_pdftoppm);
+    // Compare each page of the multi-page doc independently so a blank page-2 fails the test.
+    overall &= compare_pair("multipage-p1",
+        tmp_path("no_cache_multi.pdf").c_str(), tmp_path("cache_multi.pdf").c_str(),
+        tmp_path("no_cache_multi_p1.ppm").c_str(), tmp_path("cache_multi_p1.ppm").c_str(),
+        use_gs, use_pdftoppm, /*page=*/1);
+    overall &= compare_pair("multipage-p2",
+        tmp_path("no_cache_multi.pdf").c_str(), tmp_path("cache_multi.pdf").c_str(),
+        tmp_path("no_cache_multi_p2.ppm").c_str(), tmp_path("cache_multi_p2.ppm").c_str(),
+        use_gs, use_pdftoppm, /*page=*/2);
 
     if (!overall) {
         std::fprintf(stderr, "Overall: FAIL\n");

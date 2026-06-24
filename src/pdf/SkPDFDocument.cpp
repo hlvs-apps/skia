@@ -721,23 +721,29 @@ void SkPDF::DateTime::toISO8601(SkString* dst) const {
 // Remove old PDFCachedDrawable and replace with segmented variant
 class PDFCachedDrawableSegments final : public SkDrawable {
 public:
-    PDFCachedDrawableSegments(SkPDFDocument* doc,
-                              uint32_t genID,
-                              SkPDFDocument::CachedDrawableEntry* entry)
-            : fDoc(doc), fGenID(genID), fEntry(entry) {}
-    SkRect onGetBounds() override { return fEntry ? fEntry->fBounds : SkRect::MakeEmpty(); }
+    PDFCachedDrawableSegments(SkPDFDocument* doc, uint32_t genID)
+            : fDoc(doc), fGenID(genID) {}
+    SkRect onGetBounds() override {
+        // Never cache the entry pointer: the backing THashMap may rehash when other drawables are
+        // cached, which would dangle a stored pointer. Re-look-up by genID every call instead.
+        SkPDFDocument::CachedDrawableEntry* entry =
+                fDoc ? fDoc->findCachedDrawable(fGenID) : nullptr;
+        return entry ? entry->fBounds : SkRect::MakeEmpty();
+    }
     void onDraw(SkCanvas* canvas) override {
-        if (!fEntry || !fDoc) {
-            if (fEntry && fEntry->fOriginal) fEntry->fOriginal->draw(canvas);
+        // See onGetBounds: re-look-up by genID; do not hold a CachedDrawableEntry* across draws.
+        SkPDFDocument::CachedDrawableEntry* entry =
+                fDoc ? fDoc->findCachedDrawable(fGenID) : nullptr;
+        if (!entry) {
             return;
         }
         canvas->save();
-        canvas->concat(fEntry->fConcatMatrix);
-        for (auto& seg : fEntry->fSegments) {  // removed const to allow caching mutation
+        canvas->concat(entry->fConcatMatrix);
+        for (auto& seg : entry->fSegments) {  // non-const to allow caching mutation
             SkAutoCanvasRestore acr(canvas, true);
             if (!seg.fUsesShader && seg.fForm) {
-                if (fEntry->fBounds.left() || fEntry->fBounds.top()) {
-                    canvas->translate(fEntry->fBounds.left(), fEntry->fBounds.top());
+                if (entry->fBounds.left() || entry->fBounds.top()) {
+                    canvas->translate(entry->fBounds.left(), entry->fBounds.top());
                 }
                 if (!fDoc->drawCachedForm(seg.fForm, canvas)) {
                     if (seg.fDrawable) seg.fDrawable->draw(canvas);
@@ -781,7 +787,6 @@ public:
 private:
     SkPDFDocument* fDoc;
     uint32_t fGenID;
-    SkPDFDocument::CachedDrawableEntry* fEntry;  // not owned
 };
 
 sk_sp<SkDrawable> SkPDFDocument::cacheDrawable(sk_sp<SkDrawable> drawable) {
@@ -789,8 +794,8 @@ sk_sp<SkDrawable> SkPDFDocument::cacheDrawable(sk_sp<SkDrawable> drawable) {
         return nullptr;
     }
     uint32_t genID = drawable->getGenerationID();
-    if (auto* existing = this->findCachedDrawable(genID)) {
-        return sk_make_sp<PDFCachedDrawableSegments>(this, genID, existing);
+    if (this->findCachedDrawable(genID)) {
+        return sk_make_sp<PDFCachedDrawableSegments>(this, genID);
     }
     SkRect bounds = drawable->getBounds();
     if (!bounds.isFinite()) {
@@ -835,8 +840,8 @@ sk_sp<SkDrawable> SkPDFDocument::cacheDrawable(sk_sp<SkDrawable> drawable) {
         entry.fSegments.push_back(std::move(seg));
     }
 
-    auto* stored = this->insertCachedDrawable(genID, std::move(entry));
-    return sk_make_sp<PDFCachedDrawableSegments>(this, genID, stored);
+    this->insertCachedDrawable(genID, std::move(entry));
+    return sk_make_sp<PDFCachedDrawableSegments>(this, genID);
 }
 
 bool SkPDFDocument::drawCachedForm(SkPDFIndirectReference form, SkCanvas* canvas) {
