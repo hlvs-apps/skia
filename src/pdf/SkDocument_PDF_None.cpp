@@ -7,11 +7,20 @@
 
 #include "include/core/SkCanvas.h"
 #include "include/core/SkData.h"
+#include "include/core/SkDrawable.h"
 #include "include/docs/SkPDFDocument.h"
 
 class SkPDFArray {};
 
 sk_sp<SkDocument> SkPDF::MakeDocument(SkWStream*, const SkPDF::Metadata&) { return nullptr; }
+
+sk_sp<SkDrawable> SkPDF::CacheDrawable(SkDocument*, sk_sp<SkDrawable> drawable) {
+    return drawable;
+}
+
+sk_sp<SkDrawable> SkPDF::MakeEmbeddedObjectDrawable(sk_sp<SkData>, const SkRect&) {
+    return nullptr;
+}
 
 void SkPDF::SetNodeId(SkCanvas* c, int n) {
     c->drawAnnotation({0, 0, 0, 0}, "PDF_Node_Key", SkData::MakeWithCopy(&n, sizeof(n)).get());

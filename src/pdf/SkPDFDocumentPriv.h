@@ -52,6 +52,7 @@ struct SkAdvancedTypefaceMetrics;
 struct SkBitmapKey;
 class SkMatrix;
 class SkDrawable; // forward declare for cache
+class SkPDFEmbeddedFragment; // forward declare for embedded object support
 
 namespace SkPDFGradientShader {
 struct Key;
@@ -176,6 +177,12 @@ public:
     // Draw a cached form XObject reference onto the canvas if possible.
     bool drawCachedForm(SkPDFIndirectReference form, SkCanvas* canvas);
 
+    // Splice a caller-supplied, already-serialized PDF fragment into this document and return
+    // the reference to its Form XObject (object 1 of the fragment).  Writes the fragment's
+    // objects the first time it is seen; later calls with the same bytes reuse that reference,
+    // so the same fragment placed on several pages is embedded once.
+    SkPDFIndirectReference embedFragment(const sk_sp<SkPDFEmbeddedFragment>& fragment);
+
     // Canonicalized objects
     skia_private::THashMap<SkPDFImageShaderKey,
                            SkPDFIndirectReference,
@@ -236,6 +243,12 @@ public:
     // not the entry, so a raw CachedDrawableEntry* obtained from get() stays valid for the
     // document's lifetime. Callers (PDFCachedDrawableSegments) additionally re-look-up by genID.
     skia_private::THashMap<uint32_t, std::unique_ptr<CachedDrawableEntry>> fCachedDrawables; // key: generationID
+
+    // Fragments already spliced into this document, keyed by the address of their bytes. Every
+    // embedded fragment is pinned in fEmbeddedFragmentKeepAlive for the document's lifetime, so
+    // a freed fragment can never hand its address to a different one and produce a stale hit.
+    skia_private::THashMap<const SkData*, SkPDFIndirectReference> fEmbeddedFragments;
+    std::vector<sk_sp<SkPDFEmbeddedFragment>> fEmbeddedFragmentKeepAlive;
 
     CachedDrawableEntry* findCachedDrawable(uint32_t genID) {
         std::unique_ptr<CachedDrawableEntry>* found = fCachedDrawables.find(genID);

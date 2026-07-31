@@ -32,6 +32,8 @@ skia_pdf_sources = [
   "$_src/pdf/SkPDFDevice.h",
   "$_src/pdf/SkPDFDocument.cpp",
   "$_src/pdf/SkPDFDocumentPriv.h",
+  "$_src/pdf/SkPDFEmbeddedObject.cpp",
+  "$_src/pdf/SkPDFEmbeddedObject.h",
   "$_src/pdf/SkPDFFont.cpp",
   "$_src/pdf/SkPDFFont.h",
   "$_src/pdf/SkPDFFormXObject.cpp",

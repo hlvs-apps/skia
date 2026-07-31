@@ -16,11 +16,13 @@
 #include <vector>
 
 class SkCanvas;
+class SkData;
 class SkExecutor;
 class SkPDFArray;
 class SkPDFStructTree;
 class SkWStream;
 class SkDrawable; // Forward declaration for cache API.
+struct SkRect;
 
 #define SKPDF_STRING(X) SKPDF_STRING_IMPL(X)
 #define SKPDF_STRING_IMPL(X) #X
@@ -222,6 +224,52 @@ static inline sk_sp<SkDocument> MakeDocument(SkWStream* stream) {
 // drawable whose draw() calls in a PDF context only emit a reference to the cached XObject.
 // If the document is not a PDF document, the original drawable is returned unchanged.
 SK_API sk_sp<SkDrawable> CacheDrawable(SkDocument* document, sk_sp<SkDrawable> drawable);
+
+/** Wraps a caller-serialized PDF Form XObject in an SkDrawable, so that it can be placed on
+    an SkPDF canvas with the ordinary drawDrawable() call.
+
+    The bytes are carried into the output document verbatim: content stream, resource
+    dictionary, embedded fonts and image streams are neither decoded nor re-encoded.  Skia
+    does not parse PDF; it inspects `formXObject` only far enough to renumber the fragment's
+    own indirect references into the output document's object table (see the byte contract
+    below).
+
+    Byte contract.  `formXObject` must be a *PDF body fragment*:
+
+      - A sequence of K >= 1 complete indirect objects, `n 0 obj ... endobj`, appearing in
+        ascending order and numbered exactly 1, 2, ... K.  Generation numbers are all 0.
+      - Object 1 is the Form XObject to place.  It is a stream, and it must carry its own
+        /Resources; resource inheritance from the page is not available.
+      - Every indirect reference inside the fragment is written `n 0 R` with 1 <= n <= K.
+        The fragment may not refer to anything outside itself.
+      - Every stream dictionary carries a *direct integer* /Length.
+      - No file header, cross-reference table, trailer or %%EOF; no object streams (/ObjStm),
+        no cross-reference streams, and no encryption.
+
+    Whitespace and comments between objects are allowed.  Skia rewrites the object numbers
+    1..K onto references it allocates itself; the caller never sees or needs Skia's numbering.
+
+    Placement.  The fragment's own coordinate space (y-up, as PDF space always is) is placed
+    so that its origin lands on the bottom-left corner of `bounds`, which is expressed in the
+    canvas's local (y-down) coordinate space.  `bounds` should describe the fragment's extent
+    so that culling is correct; it does not scale the fragment.  Use the canvas matrix, or the
+    matrix passed to SkCanvas::drawDrawable, for any scale, rotation or translation.  The
+    result composes with the current clip and with an active saveLayer.
+
+    Backends.  On an SkPDF canvas the drawable emits a reference to the embedded Form XObject.
+    On every other canvas (raster, GPU, picture recording replayed to a non-PDF target) it
+    draws nothing.  This is defined behaviour, not a silent failure.
+
+    Reuse.  Passing the returned drawable to SkDocument::cacheDrawable, or simply drawing it
+    onto several pages, embeds the bytes once; later placements only reference them.
+
+    @param formXObject  The serialized fragment, as described above.
+    @param bounds       The fragment's extent in the canvas's local coordinate space.
+
+    @returns nullptr if `formXObject` is null, empty, or does not satisfy the byte contract.
+ */
+SK_API sk_sp<SkDrawable> MakeEmbeddedObjectDrawable(sk_sp<SkData> formXObject,
+                                                    const SkRect& bounds);
 
 }  // namespace SkPDF
 

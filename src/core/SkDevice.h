@@ -45,6 +45,7 @@ class GrRecordingContext;
 class SkData;
 class SkDrawable;
 class SkImage;
+class SkPDFDevice;
 class SkPaint;
 class SkPath;
 class SkPixmap;
@@ -286,6 +287,10 @@ public:
 
     virtual skgpu::ganesh::Device* asGaneshDevice() { return nullptr; }
     virtual skgpu::graphite::Device* asGraphiteDevice() { return nullptr; }
+    // Non-null for a PDF page device and for any layer device created from one.  Lets content
+    // that can only be expressed in PDF (see SkPDF::MakeEmbeddedObjectDrawable) recognize a PDF
+    // target from a bare SkCanvas, including inside a saveLayer.
+    virtual SkPDFDevice* asPDFDevice() { return nullptr; }
 
     // Marking an SkDevice immutable declares the intent that rendering to the device is
     // complete, allowing it to be sampled as an image without requiring a copy. Drawing

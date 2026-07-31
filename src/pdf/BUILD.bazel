@@ -22,6 +22,8 @@ PDF_FILES = [
     "SkPDFDevice.h",
     "SkPDFDocument.cpp",
     "SkPDFDocumentPriv.h",
+    "SkPDFEmbeddedObject.cpp",
+    "SkPDFEmbeddedObject.h",
     "SkPDFFont.cpp",
     "SkPDFFont.h",
     "SkPDFFormXObject.cpp",

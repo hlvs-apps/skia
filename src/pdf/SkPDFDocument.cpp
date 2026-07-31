@@ -32,6 +32,7 @@
 #include "src/pdf/SkPDFCacheCanvas.h"
 #include "src/pdf/SkPDFDevice.h"
 #include "src/pdf/SkPDFDocumentPriv.h"
+#include "src/pdf/SkPDFEmbeddedObject.h"
 #include "src/pdf/SkPDFFont.h"
 #include "src/pdf/SkPDFGradientShader.h"
 #include "src/pdf/SkPDFGraphicState.h"
@@ -853,6 +854,21 @@ bool SkPDFDocument::drawCachedForm(SkPDFIndirectReference form, SkCanvas* canvas
         return true;
     }
     return false;
+}
+
+SkPDFIndirectReference SkPDFDocument::embedFragment(
+        const sk_sp<SkPDFEmbeddedFragment>& fragment) {
+    if (!fragment || this->getState() == kClosed_State) {
+        return SkPDFIndirectReference();
+    }
+    const SkData* key = fragment->data();
+    if (SkPDFIndirectReference* found = fEmbeddedFragments.find(key)) {
+        return *found;
+    }
+    SkPDFIndirectReference ref = fragment->emit(this);
+    fEmbeddedFragmentKeepAlive.push_back(fragment);
+    fEmbeddedFragments.set(key, ref);
+    return ref;
 }
 
 namespace SkPDF {

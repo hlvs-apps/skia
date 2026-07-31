@@ -117,7 +117,10 @@ public:
     sk_sp<SkSurface> makeSurface(const SkImageInfo&, const SkSurfaceProps&) override;
     sk_sp<SkDevice> createDevice(const CreateInfo&, const SkPaint*) override;
 
+    SkPDFDevice* asPDFDevice() override { return this; }
+
     // PDF specific methods.
+    SkPDFDocument* document() const { return fDocument; }
     void drawSprite(const SkBitmap& bitmap, int x, int y, const SkPaint& paint);
     // Draw a previously created Form XObject reference (used by cached drawables).
     void drawFormXObjectReference(SkPDFIndirectReference xObject);
